@@ -38,8 +38,8 @@
 ## 04. GitHub Activity
 
 <div align="center">
-<img width="48%" alt="GitHub Stats" src="https://github-readme-stats.vercel.app/api?username=hiirakari&amp;show_icons=true&amp;title_color=DCE0E5&amp;text_color=BFC3CB&amp;icon_color=A6AAB1&amp;bg_color=101113&amp;border_color=35383D"/>
-<img width="48%" alt="Top Languages" src="https://github-readme-stats.vercel.app/api/top-langs/?username=hiirakari&amp;layout=compact&amp;title_color=DCE0E5&amp;text_color=BFC3CB&amp;bg_color=101113&amp;border_color=35383D"/>
+<img width="48%" alt="GitHub Stats" src="./profile-stats.svg"/>
+<img width="48%" alt="Top Languages" src="./profile-languages.svg"/>
 </div>
 
 <div align="center">
