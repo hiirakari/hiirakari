@@ -1,0 +1,104 @@
+name: Update profile statistics
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/profile-stats.yml']
+  schedule:
+    - cron: '17 2 * * 1'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: profile-statistics
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Generate local SVG cards from public GitHub data
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          python3 - <<'PY'
+          import os, json, re
+          from urllib.request import Request, urlopen
+          from urllib.parse import quote
+          from collections import Counter
+          from pathlib import Path
+          from html import escape
+
+          owner = os.environ['OWNER']
+          def api(path):
+              request = Request('https://api.github.com' + path, headers={
+                  'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                  'Accept': 'application/vnd.github+json',
+                  'X-GitHub-Api-Version': '2022-11-28',
+                  'User-Agent': 'hiiragi-profile-stats'
+              })
+              with urlopen(request, timeout=30) as response:
+                  return json.load(response)
+
+          repos = []
+          page = 1
+          while True:
+              batch = api(f'/users/{quote(owner)}/repos?type=owner&per_page=100&page={page}')
+              repos.extend(r for r in batch if not r['private'] and not r['fork'] and r['name'].lower() != owner.lower())
+              if len(batch) < 100:
+                  break
+              page += 1
+
+          languages = Counter()
+          for repo in repos:
+              languages.update(api('/repos/' + quote(owner) + '/' + quote(repo['name']) + '/languages'))
+
+          def svg(title, content, subtitle):
+              return f'''<svg xmlns="http://www.w3.org/2000/svg" width="420" height="230" viewBox="0 0 420 230" role="img">
+          <title>{escape(title)}</title>
+          <rect x="1" y="1" width="418" height="228" rx="12" fill="#101113" stroke="#35383D"/>
+          <g font-family="system-ui, -apple-system, sans-serif" fill="#DCE0E5">
+          <text x="24" y="36" font-size="19" font-weight="600">{escape(title)}</text>
+          <path d="M24 49H396" stroke="#35383D"/>
+          {content}
+          <text x="24" y="214" font-size="11" fill="#A6AAB1">{escape(subtitle)}</text>
+          </g></svg>'''
+
+          stats = [('Public projects', len(repos)), ('Stars received', sum(r['stargazers_count'] for r in repos)), ('Forks received', sum(r['forks_count'] for r in repos))]
+          rows = ''.join(f'<text x="24" y="{80+i*43}" font-size="14" fill="#BFC3CB">{label}</text><text x="395" y="{80+i*43}" text-anchor="end" font-size="19" font-weight="600">{value}</text>' for i,(label,value) in enumerate(stats))
+          Path('profile-stats.svg').write_text(svg('GitHub Stats', rows, 'Public original repositories · excluding profile'), encoding='utf-8')
+
+          total = sum(languages.values())
+          rows = ''
+          if total:
+              for i, (language, value) in enumerate(languages.most_common(4)):
+                  pct = 100 * value / total
+                  y = 68 + i * 34
+                  rows += f'<text x="24" y="{y}" font-size="12">{escape(language)}</text><text x="395" y="{y}" text-anchor="end" font-size="12" fill="#BFC3CB">{pct:.1f}%</text><rect x="24" y="{y+7}" width="372" height="5" rx="2.5" fill="#35383D"/><rect x="24" y="{y+7}" width="{372*value/total:.2f}" height="5" rx="2.5" fill="#BFC3CB"/>'
+          else:
+              rows = '<text x="210" y="119" text-anchor="middle" font-size="14" fill="#BFC3CB">No public language data yet.</text>'
+          Path('profile-languages.svg').write_text(svg('Top Languages', rows, 'Share of detected code bytes · public projects'), encoding='utf-8')
+
+          path = Path('README.md')
+          readme = path.read_text(encoding='utf-8')
+          for alt, filename in [('GitHub Stats', 'profile-stats.svg'), ('Top Languages', 'profile-languages.svg')]:
+              pattern = rf'<img\b(?=[^>]*\balt="{re.escape(alt)}")[^>]*>'
+              readme, count = re.subn(pattern, f'<img width="48%" alt="{alt}" src="./{filename}"/>', readme, count=1)
+              if count != 1:
+                  raise RuntimeError(f'Expected README image not found: {alt}')
+          path.write_text(readme, encoding='utf-8')
+          PY
+      - name: Save updated cards
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md profile-stats.svg profile-languages.svg
+          if ! git diff --cached --quiet; then
+            git commit -m "Update profile statistics"
+            git push
+          fi
